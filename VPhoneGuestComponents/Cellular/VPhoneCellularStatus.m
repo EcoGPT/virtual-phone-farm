@@ -34,6 +34,42 @@ static void vpStatusSafeSetValue(id target, id value, NSString *key) {
     }
 }
 
+// -- Wi-Fi spoof -----------------------------------------------------------
+// The VM has no Wi-Fi chipset, so iOS reports Wi-Fi off and the status bar
+// shows the simulated cellular "5G" instead. Home Wi-Fi is what a real phone
+// at home shows (and residential proxy traffic belongs to a home broadband
+// line), so present a connected Wi-Fi link: a STStatusBarDataWifiEntry with
+// strong signal and the cellular entry's data indicator dropped.
+// Opt-in and opt-out at runtime through the VPhoneWifiSpoof preference in
+// com.apple.backboardd (NSNumber bool; default off unless the key exists with
+// YES, or VPhoneCellularWiFi set) so a guest without it behaves as before.
+#define VP_WIFI_SPOOF_KEY CFSTR("VPhoneWifiSpoof")
+
+static BOOL wifiSpoof;
+static void loadWifiSpoof(void) {
+    id stored = VPCellularReadStoredPreference(VP_WIFI_SPOOF_KEY);
+    if ([stored isKindOfClass:NSNumber.class] || [stored isKindOfClass:NSString.class]) {
+        wifiSpoof = [stored boolValue];
+    } else {
+        wifiSpoof = YES;
+    }
+}
+
+static id wifiEntry(BOOL modern) {
+    if (!modern) return nil;
+    Class cls = NSClassFromString(@"STStatusBarDataWifiEntry");
+    if (!cls) return nil;
+    static SEL factorySel = NULL;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        factorySel = NSSelectorFromString(@"entryWithType:status:lowDataMode:rawValue:displayValue:displayRawValue:");
+    });
+    if (!factorySel || ![cls respondsToSelector:factorySel]) return nil;
+    // type 0 = regular, status 5 = connected, signal -55 dBm, display 3 of 4 bars
+    id (*fn)(id, SEL, NSInteger, NSInteger, BOOL, NSInteger, NSInteger, BOOL) = (void *)objc_msgSend;
+    return fn(cls, factorySel, 0, 5, NO, -55, 3, NO);
+}
+
 static id modernEntry(Class cls, NSInteger type, NSString *name, NSString *badge) {
     static VPModernEntryFactory factory = VPModernEntryFactoryFallback;
     static SEL factorySel = NULL;
@@ -153,10 +189,30 @@ static id entry(unsigned line, BOOL modern) {
     return value;
 }
 
+static id wifiEntryDisabled(BOOL modern) {
+    if (!modern) return nil;
+    Class cls = NSClassFromString(@"STStatusBarDataCellularEntry");
+    if (!cls) return nil;
+    if ([cls respondsToSelector:@selector(disabledEntry)]) {
+        return [(Class<VPStatusEntry>)cls disabledEntry];
+    }
+    return nil;
+}
+
 static id presented(id native, BOOL modern) {
     if ((!state.enabled && !restoring) || !native) return native;
     @try {
         id data = modern ? [native mutableCopy] : [native copy];
+        if (wifiSpoof && modern) {
+            id wifi = wifiEntry(YES);
+            if (wifi) {
+                [data setValue:wifi forKey:@"wifiEntry"];
+                // A phone on home Wi-Fi shows the Wi-Fi glyph without the 5G text.
+                [data setValue:wifiEntryDisabled(YES) forKey:@"cellularEntry"];
+                [data setValue:wifiEntryDisabled(YES) forKey:@"secondaryCellularEntry"];
+                return [data copy];
+            }
+        }
         BOOL airplaneMode = NO;
         if (!restoring) {
             @try {
@@ -203,6 +259,7 @@ static void installBar(NSString *name, BOOL modern) {
 
 void VPInstallCellularStatus(void) {
     loadCarriers();
+    loadWifiSpoof();
     snapshots = [NSMapTable weakToStrongObjectsMapTable];
     int token;
     if (notify_register_dispatch(VP_CELLULAR_NOTIFICATION, &token, dispatch_get_main_queue(), ^(int t) {
@@ -210,6 +267,7 @@ void VPInstallCellularStatus(void) {
         restoring = state.enabled && !next.enabled;
         state = next;
         loadCarriers();
+        loadWifiSpoof();
         if (!state.enabled && !restoring) return;
         SEL sel = NSSelectorFromString(@"_updateWithAggregatedData:");
         for (id bar in snapshots.keyEnumerator.allObjects) {
