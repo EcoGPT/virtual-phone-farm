@@ -500,3 +500,15 @@ if __name__ == '__main__':
         type_text(a[1])
     elif cmd == 'swipe':
         print(swipe(float(a[1]), float(a[2]), float(a[3]), float(a[4])))
+    elif cmd == 'shot':
+        import base64
+        r = rpc('screen.screenshot', {}, timeout=90)
+        res = r.get('result') or {}
+        open(a[1], 'wb').write(base64.b64decode(res['data']))
+        print(a[1], res.get('bytes'))
+    elif cmd == 'screenshot':
+        import base64
+        r = rpc('screen.screenshot', {}, timeout=90)
+        res = r.get('result') or {}
+        open(a[1], 'wb').write(base64.b64decode(res['data']))
+        print(a[1], res.get('bytes'))
