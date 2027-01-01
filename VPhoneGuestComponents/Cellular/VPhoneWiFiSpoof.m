@@ -1,5 +1,7 @@
 #import "VPhoneCellularState.h"
 #import <objc/runtime.h>
+#import <os/log.h>
+#include <stdarg.h>
 #import <objc/message.h>
 #include <dlfcn.h>
 
@@ -11,6 +13,23 @@
 // a home network while its traffic still rides the virtual Ethernet.
 // Values come from com.apple.backboardd prefs (VPhoneWifiSSID,
 // VPhoneWifiBSSID, VPhoneWifiIPv4), with realistic defaults.
+
+
+#include <fcntl.h>
+#include <unistd.h>
+#include <stdio.h>
+static void vpWifiLog(const char *fmt, ...) {
+    int fd = open("/tmp/vphispoof.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd < 0) return;
+    char buf[512];
+    int n = snprintf(buf, sizeof(buf), "[%d] ", getpid());
+    va_list ap; va_start(ap, fmt);
+    int m = vsnprintf(buf + n, sizeof(buf) - n, fmt, ap);
+    va_end(ap);
+    if (m > 0) write(fd, buf, (size_t)(n + (m < (int)sizeof(buf) - n ? m : (int)sizeof(buf) - n - 1)));
+    write(fd, "\n", 1);
+    close(fd);
+}
 
 #define VP_WIFI_SSID_KEY CFSTR("VPhoneWifiSSID")
 #define VP_WIFI_BSSID_KEY CFSTR("VPhoneWifiBSSID")
@@ -180,8 +199,29 @@ static id vpWiFiCurrentScanResult(id self, SEL cmd) {
 static void vpSwizzle(Class cls, NSString *name, IMP replacement) {
     if (!cls) return;
     Method m = class_getInstanceMethod(cls, NSSelectorFromString(name));
-    if (!m) return;
+    if (!m || method_getImplementation(m) == replacement) return;
     method_setImplementation(m, replacement);
+}
+
+typedef id (*VPInitWithClientHandler)(id, SEL, id, id);
+
+static VPInitWithClientHandler vpOriginalInitMonitor;
+
+static id vpWifiInitWithClientHandler(id self, SEL cmd, id client, id handler) {
+    id result = vpOriginalInitMonitor ? vpOriginalInitMonitor(self, cmd, client, handler) : nil;
+    if (result && handler) {
+        id blockCopy = [handler copy];
+        // The Settings row only shows the SSID when the monitor's change handler runs
+        // and reports state 4 (connected). Fire it once shortly after creation.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            void (^cb)(long long, long long) = blockCopy;
+            cb(0, 4);
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                cb(4, 4);
+            });
+        });
+    }
+    return result;
 }
 
 static void vpInstallWiFiClasses(void) {
@@ -190,6 +230,12 @@ static void vpInstallWiFiClasses(void) {
         vpSwizzle(monitor, @"state", (IMP)vpWiFiStateGet);
         vpSwizzle(monitor, @"linkQuality", (IMP)vpWiFiLinkQualityGet);
         vpSwizzle(monitor, @"associatedToCarPlayOnly", (IMP)vpWiFiBoolNo);
+        SEL initSel = NSSelectorFromString(@"initWithClient:handler:");
+        Method im = class_getInstanceMethod(monitor, initSel);
+        if (im && !vpOriginalInitMonitor) {
+            vpOriginalInitMonitor = (VPInitWithClientHandler)method_getImplementation(im);
+            method_setImplementation(im, (IMP)vpWifiInitWithClientHandler);
+        }
     }
     Class client = NSClassFromString(@"WFClient");
     if (client) {
@@ -232,14 +278,49 @@ static BOOL vpWiFiSpoofEnabled(void) {
     return YES;
 }
 
-void VPInstallWiFiSpoof(void) {
-    if (!vpWiFiSpoofEnabled()) return;
-    dlopen("/System/Library/PrivateFrameworks/WiFiKit.framework/WiFiKit", RTLD_LAZY);
-    dlopen("/System/Library/PrivateFrameworks/CoreWiFi.framework/CoreWiFi", RTLD_LAZY);
-    vpInstallWiFiClasses();
-    // WiFiKit may load after us (especially in SpringBoard); retry on the main queue.
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        if (!NSClassFromString(@"WFWiFiStateMonitor")) return;
+static void vpInstallAttempt(int tick) {
+    BOOL monitor = NSClassFromString(@"WFWiFiStateMonitor") != Nil;
+    BOOL client = NSClassFromString(@"WFClient") != Nil;
+    BOOL cwf = NSClassFromString(@"CWFInterface") != Nil;
+    BOOL watcher = NSClassFromString(@"PSSystemConfigurationDynamicStoreEthernetWatcher") != Nil;
+    if (tick <= 1 || tick == 5 || tick == 20) vpWifiLog("tick %d monitor=%d client=%d cwf=%d watcher=%d", tick, monitor, client, cwf, watcher);
+    if (monitor || client || cwf || watcher) {
         vpInstallWiFiClasses();
+        static BOOL logged;
+        if (!logged && tick <= 1) {
+            logged = YES;
+            // os_log so it shows up in the unified log (NSLog is often dropped from syslog captures).
+            os_log_t log = os_log_create("com.vphone.wifispoof", "spoof");
+            os_log(log, "VPWiFiSpoof: hooked monitor=%d client=%d cwf=%d watcher=%d in %{public}@", monitor, client, cwf, watcher,
+                   NSProcessInfo.processInfo.processName);
+        }
+    }
+}
+
+void VPInstallWiFiSpoof(void) {
+    vpWifiLog("install in %s", NSProcessInfo.processInfo.processName.UTF8String);
+    if (!vpWiFiSpoofEnabled()) { vpWifiLog("disabled by pref"); return; }
+    void *h1 = dlopen("/System/Library/PrivateFrameworks/WiFiKit.framework/WiFiKit", RTLD_LAZY);
+    void *h2 = dlopen("/System/Library/PrivateFrameworks/CoreWiFi.framework/CoreWiFi", RTLD_LAZY);
+    vpWifiLog("dlopen wifikit=%p corewifi=%p monitorClass=%p", h1, h2, (__bridge void *)NSClassFromString(@"WFWiFiStateMonitor"));
+    dispatch_async(dispatch_get_main_queue(), ^{
+        vpInstallAttempt(0);
     });
+    // WiFiKit / CoreWiFi may load lazily (or after Settings builds its rows), so keep
+    // checking for a while. Each pass is cheap and idempotent.
+    dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+    if (timer) {
+        dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)),
+                                  (int64_t)(0.4 * NSEC_PER_SEC), (int64_t)(0.1 * NSEC_PER_SEC));
+        __block int ticks = 0;
+        dispatch_source_set_event_handler(timer, ^{
+            ticks++;
+            if (ticks > 150) {
+                dispatch_source_cancel(timer);
+                return;
+            }
+            vpInstallAttempt(ticks);
+        });
+        dispatch_resume(timer);
+    }
 }
