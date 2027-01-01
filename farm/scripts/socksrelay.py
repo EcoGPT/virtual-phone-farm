@@ -176,7 +176,11 @@ async def handle(client_reader, client_writer, args, state):
 
     t0 = time.time()
     try:
-        up_r, up_w, edge = await upstream_connect(host, port, args.user, args.password, state['edges'], state)
+        if getattr(args, 'direct', False):
+            up_r, up_w = await asyncio.wait_for(asyncio.open_connection(host, port), 15.0)
+            edge = 'DIRECT'
+        else:
+            up_r, up_w, edge = await upstream_connect(host, port, args.user, args.password, state['edges'], state)
     except Exception as e:
         log(f'FAIL  {host}:{port}  {e}')
         try:
@@ -217,6 +221,7 @@ async def main():
     ap.add_argument('--sticky-file', default='')
     ap.add_argument('--sticky-index', type=int, default=0)
     ap.add_argument('--sticky-username', default='')
+    ap.add_argument('--direct', action='store_true')
     args = ap.parse_args()
     pwd = os.environ.get(args.password_env)
     if not pwd:
