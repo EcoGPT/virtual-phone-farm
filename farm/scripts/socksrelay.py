@@ -176,7 +176,21 @@ async def handle(client_reader, client_writer, args, state):
 
     t0 = time.time()
     try:
-        if getattr(args, 'direct', False):
+        if getattr(args, 'upstream_socks', ''):
+            uh, up = args.upstream_socks.rsplit(':', 1)
+            up_r, up_w = await asyncio.wait_for(asyncio.open_connection(uh, int(up)), 15.0)
+            up_w.write(b'\x05\x01\x00'); await up_w.drain()
+            if (await asyncio.wait_for(up_r.readexactly(2), 15))[1] != 0: raise OSError('socks5 upstream greeting')
+            hb = host.encode('idna') if host else b''
+            up_w.write(b'\x05\x01\x00\x03' + bytes([min(255,len(hb))]) + hb[:255] + struct.pack('>H', port)); await up_w.drain()
+            hd = await asyncio.wait_for(up_r.readexactly(4), 15)
+            if hd[1] != 0: raise OSError('socks5 upstream reply %d' % hd[1])
+            if hd[3] == 1: await asyncio.wait_for(up_r.readexactly(6), 15)
+            elif hd[3] == 3:
+                ln = (await asyncio.wait_for(up_r.readexactly(1), 15))[0]; await asyncio.wait_for(up_r.readexactly(ln+2), 15)
+            elif hd[3] == 4: await asyncio.wait_for(up_r.readexactly(18), 15)
+            edge = 'MITM'
+        elif getattr(args, 'direct', False):
             up_r, up_w = await asyncio.wait_for(asyncio.open_connection(host, port), 15.0)
             edge = 'DIRECT'
         else:
@@ -222,6 +236,7 @@ async def main():
     ap.add_argument('--sticky-index', type=int, default=0)
     ap.add_argument('--sticky-username', default='')
     ap.add_argument('--direct', action='store_true')
+    ap.add_argument('--upstream-socks', default='')
     args = ap.parse_args()
     pwd = os.environ.get(args.password_env)
     if not pwd:
