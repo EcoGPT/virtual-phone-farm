@@ -7,6 +7,7 @@
 
 void VPInstallCellularStatus(void);
 void VPInstallCellularSettings(void);
+void VPInstallWiFiSpoof(void);
 
 static _Atomic(uint64_t) current;
 static NSHashTable<CTTelephonyNetworkInfo *> *observers;
@@ -367,6 +368,7 @@ __attribute__((constructor)) static void installCellular(void) {
             // Private Settings and status bar hooks are supported on iOS / iPadOS 18, 26, and 27.
             NSOperatingSystemVersion version = NSProcessInfo.processInfo.operatingSystemVersion;
             if (version.majorVersion < 18) return;
+            VPInstallWiFiSpoof();
             if ([process isEqualToString:@"Preferences"]) {
                 VPInstallCellularSettings();
                 return;

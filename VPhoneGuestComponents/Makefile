@@ -664,7 +664,7 @@ $(MEMORY_WARNING): MemoryWarning/VPhoneMemoryWarning.m | $(STAGE)/memorywarning
 	    -framework Foundation -framework UIKit -Wl,-not_for_dyld_shared_cache
 	@codesign --force --sign - $@
 
-$(CELLULAR): Cellular/VPhoneCellular.m Cellular/VPhoneCellularStatus.m Cellular/VPhoneCellularSettings.m Cellular/VPhoneCellularState.h | $(STAGE)/cellular
+$(CELLULAR): Cellular/VPhoneCellular.m Cellular/VPhoneCellularStatus.m Cellular/VPhoneCellularSettings.m Cellular/VPhoneWiFiSpoof.m Cellular/VPhoneCellularState.h | $(STAGE)/cellular
 	$(CLANG) -arch arm64e -miphoneos-version-min=18.0 -Os -fobjc-arc \
 		-Wall -Wextra -Werror -dynamiclib -install_name /usr/lib/libvphonecellular.dylib \
 		-o $@ $(filter %.m,$^) -framework UIKit -framework Foundation -framework CoreTelephony -lMobileGestalt -Wl,-not_for_dyld_shared_cache
