@@ -111,12 +111,18 @@ def _normalise_label(lab):
         return 'space'
     if low in ('return', 'next', 'go', 'search', 'done', 'send', 'join', 'done'):
         return 'return'
-    if low in ('123', 'more', 'numbers', 'num'):
+    if low in ('123', 'more', 'numbers', 'num', 'numbersandpunctuation'):
         return '123'
     if low in ('abc', 'letters'):
         return 'abc'
+    if low in ('symbols',):
+        return 'symbols'
     if low in ('shift', 'caps', 'uppercase'):
         return 'shift'
+    if low in ('ampersand',):
+        return '&'
+    if low in ('space', ' '):
+        return 'space'
     if len(s) == 1:
         return s
     return None
@@ -162,14 +168,19 @@ def keyboard_keys(use_ocr_fallback=True):
 def keyboard_page(keys=None):
     k = keys or keyboard_keys()
     has_digits = any(d in k for d in '0123456789')
-    if '123' in k and 'abc' not in k and any(ch.isalpha() and len(ch) == 1 for ch in k):
-        return 'letters'
-    if 'abc' in k and has_digits:
-        return 'numbers'
-    if 'abc' in k and not has_digits:
+    has_letters = 'abc' in k or 'letters' in k
+    if 'symbols' in k and has_digits and has_letters:
+        return 'numbers'          # numbers page has a 'symbols' key (iOS 26 label)
+    if 'symbols' in k and not has_digits:
         return 'symbols'
-    if has_digits and 'abc' not in k and '123' not in k:
-        return 'pin'      # numeric keypad (6 digit code)
+    if '123' in k and not has_letters and any(ch.isalpha() and len(ch) == 1 for ch in k):
+        return 'letters'
+    if has_letters and has_digits:
+        return 'numbers'
+    if has_letters and not has_digits:
+        return 'symbols'
+    if has_digits and not has_letters and '123' not in k:
+        return 'pin'
     if '123' in k:
         return 'letters'
     return 'unknown'
@@ -328,15 +339,20 @@ def _switch_page(target):
             return keys
         # keys to reach target
         if target == 'letters':
-            cand = ['abc', 'ABC', 'letters']
+            cand = ['abc', 'letters', 'ABC']
         elif target == 'numbers':
-            cand = ['123', 'more', 'numbers'] if page == 'letters' else ['abc', 'ABC', 'letters']
+            cand = ['123', 'more', 'numbers'] if page == 'letters' else ['abc', 'letters', 'ABC']
         else:
-            cand = ['#+=', '#+=']
+            cand = ['symbols', '#+=', 'more', '123']
         picked = None
         for c in cand:
             if c in keys:
                 picked = keys[c]; break
+        if picked is None and target == 'symbols':
+            # '#+=' is a glyph the AX tree doesn't label: fall back to OCR
+            for b in ocr():
+                if b['y'] > 520 and ('#+=' in (b.get('text') or '') or '#+' in (b.get('text') or '')):
+                    picked = (b['x'], b['y']); break
         if picked is None:
             # symbols page reached via 123 then #+=
             if target == 'symbols' and '123' in keys:
@@ -393,8 +409,10 @@ def type_text(text, correct_rate=0.015, initial_delay=True):
         else:
             # symbols/digits may live on numbers page; '.' and '-' exist on both letters and numbers pages
             if key not in keys:
-                if key in ('-', '.', '_', '+'):
+                if key in ('-', '.'):
                     keys = _switch_page('numbers')
+                else:
+                    keys = _switch_page('symbols')
             if key not in keys:
                 raise KeyError('key %r not found on %s page (have %s)' % (key, keyboard_page(keys), ''.join(sorted(keys))))
         keys = keyboard_keys()
