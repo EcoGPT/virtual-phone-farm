@@ -378,17 +378,22 @@ def type_text(text, correct_rate=0.015, initial_delay=True):
             time.sleep(nxt)
             continue
         need_page = None
+        cur_keys = keyboard_keys()
         if ch.isalpha():
             need_page = 'letters'
         elif ch.isdigit():
             need_page = 'numbers'
-        elif ch in '@':
-            need_page = 'letters' if '@' in keyboard_keys() else 'numbers'
-        elif ch in '.-_+':
-            need_page = 'letters' if ch in ('.', '-') and ch in keyboard_keys() else 'numbers'
+        elif ch in cur_keys and not ch.isalpha():
+            need_page = None          # already visible on the current page (e.g. '@' or '.' on numbers)
+        elif ch == '@':
+            need_page = 'numbers'
+        elif ch in '.-+':
+            need_page = 'numbers'
+        elif ch == '_':
+            need_page = 'symbols'
         else:
             need_page = 'numbers'
-        keys = _switch_page(need_page)
+        keys = _switch_page(need_page) if need_page else cur_keys
         key = ch
         if ch.isalpha():
             if ch.isupper():
