@@ -302,11 +302,20 @@ def _gap(after_char=None, before_char=None, last_gap=0.15):
     return min(max(base, 0.06), 1.3)
 
 
+
+def _resolve_key(keys, ch):
+    """Case-insensitive lookup: prefer exact, then lower, then upper."""
+    if ch in keys: return keys[ch]
+    if ch.lower() in keys: return keys[ch.lower()]
+    if ch.upper() in keys: return keys[ch.upper()]
+    return None
+
 def press_key(k, jitter=1.5):
     keys = keyboard_keys()
-    if k not in keys:
+    pt = _resolve_key(keys, k)
+    if pt is None:
         raise KeyError('key %r not on current keyboard (have: %s)' % (k, ''.join(sorted(x for x in keys if len(x) == 1))))
-    x, y = keys[k]
+    x, y = pt
     tap(x, y, jitter=jitter)
 
 
@@ -389,10 +398,12 @@ def type_text(text, correct_rate=0.015, initial_delay=True):
             if key not in keys:
                 raise KeyError('key %r not found on %s page (have %s)' % (key, keyboard_page(keys), ''.join(sorted(keys))))
         keys = keyboard_keys()
-        if key not in keys:
-            # page may have changed; try once more
-            keys = keyboard_keys()
-        tap(*keys[key])
+        pt = _resolve_key(keys, key)
+        if pt is None:
+            keys = keyboard_keys(); pt = _resolve_key(keys, key)
+        if pt is None:
+            raise KeyError('key %r missing after page switch (%s: %s)' % (key, keyboard_page(keys), ''.join(sorted(keys))))
+        tap(*pt)
         nxt = _gap(prev, ch, last)
         last = nxt
         prev = ch

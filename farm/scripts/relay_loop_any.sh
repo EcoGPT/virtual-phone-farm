@@ -1,7 +1,7 @@
 #!/bin/zsh
 # relay_loop_any.sh <port> <sticky-index> [logname]
 cd /Users/eco/repos/.worktrees/ecogpt-mono/e3-357bb93e-131b76d386e834c4
-export WEBSHARE_PASSWORD=${WEBSHARE_PASSWORD:-5wpimvv9t1im}
+export WEBSHARE_PASSWORD=5wpimvv9t1im
 PORT=${1:-1081}; IDX=${2:-0}; NAME=${3:-socksrelay}
 while true; do
   /usr/bin/env python3 -I tmp/vphone/scripts/socksrelay.py --port $PORT --sticky-file "$PWD/tmp/vphone/webshare-sticky-endpoints.txt" --sticky-index $IDX --log "$PWD/tmp/vphone/logs/$NAME.log" >> tmp/vphone/logs/$NAME.out 2>> tmp/vphone/logs/$NAME.err
