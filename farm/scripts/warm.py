@@ -125,20 +125,24 @@ def session(vm, minutes=6.0):
     actions = []
     while time.time() < t_end and n_videos < 40:
         els = tree()
+        feed = el_by('feedcells', els)
         like = el_by('Like video', els) or el_by('Video liked', els)
-        if not like:
+        if not (like or feed):
             # not on a feed cell (dialog, sheet, wrong page) — clear dialogs, tap Home, wait
             handle_dialogs(None)
             els = tree()
+            feed = el_by('feedcells', els)
             like = el_by('Like video', els) or el_by('Video liked', els)
-            if not like:
+            if not (like or feed):
                 hh = el_by('Home', els)
                 if hh:
                     fk.tap(*center(hh), hold=0.06); time.sleep(random.uniform(1.8, 3.2))
                 time.sleep(1.0)
-                if not (el_by('Like video', tree()) or el_by('Video liked', tree())):
+                els = tree()
+                if not (el_by('feedcells', els) or el_by('Like video', els) or el_by('Video liked', els)):
                     continue
-            els = tree()
+        els = tree()
+        like = el_by('Like video', els) or el_by('Video liked', els)
         n_videos += 1
         dwell = watch_time()
         # during dwell: maybe a tiny pause then nothing; just sleep in two chunks
@@ -146,7 +150,7 @@ def session(vm, minutes=6.0):
         time.sleep(dwell * random.uniform(0.4, 0.6))
         # like?
         liked = el_by('Video liked', els) is not None
-        if not liked and random.random() < 0.30:
+        if not liked and like is not None and random.random() < 0.30:
             e = el_by('Like video', els)
             if e:
                 fk.tap(*center(e), hold=random.uniform(0.05, 0.1)); time.sleep(random.uniform(0.4, 0.9))
@@ -180,8 +184,16 @@ def session(vm, minutes=6.0):
                     if add:
                         fk.tap(*center(add), hold=0.07); time.sleep(random.uniform(1.0, 1.8))
                         try:
-                            type_comment(random.choice(COMMENTS), vm)
-                            actions.append('comment')
+                            kk = {}
+                            for _ in range(12):
+                                kk = fk.keyboard_keys()
+                                if kk: break
+                                time.sleep(0.5)
+                            if kk:
+                                type_comment(random.choice(COMMENTS), vm)
+                                actions.append('comment')
+                            else:
+                                log({'ev': 'comment_skip', 'err': 'no keyboard'})
                         except Exception as ex:
                             log({'ev': 'comment_err', 'err': str(ex)[:120]})
                 # close comments: X button ('Close comment section'/"Close") or swipe down
