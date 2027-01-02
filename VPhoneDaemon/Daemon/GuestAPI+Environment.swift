@@ -31,6 +31,7 @@ extension GuestAPI {
         "libvphoneaccelerometer.dylib",
         "libvphoneattitude.dylib",
         "libvphonecellular.dylib",
+        "libvphonespoof.dylib",
         "libvphonememorywarning.dylib",
         "libvphoneproducttype.dylib",
     ]

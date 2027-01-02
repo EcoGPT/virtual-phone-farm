@@ -8,6 +8,7 @@
 #define VP_CELLULAR_HOOK VP_TEST_LIBRARY_DIR "/libvphonecellular.dylib"
 #define VP_DEVICEHUB_FIX VP_TEST_LIBRARY_DIR "/libdevicehubfix.dylib"
 #define VP_DEVICE_NAME VP_TEST_LIBRARY_DIR "/libdevicename.dylib"
+#define VP_SPOOF_HOOK VP_TEST_LIBRARY_DIR "/libvphonespoof.dylib"
 
 #include "../Shared/InjectionEnvironment.h"
 #include "../Shared/AttitudeProcess.h"
@@ -115,7 +116,7 @@ static void namesTheDeviceNameTargets(void) {
 static void installLibraries(void) {
     if (mkdir(VP_TEST_LIBRARY_DIR, 0755) != 0)
         assert(errno == EEXIST);
-    const char *const paths[] = {VP_MIS_FIX, VP_BATTERY_HEALTH_FIX, VP_CELLULAR_HOOK, VP_DEVICEHUB_FIX, VP_DEVICE_NAME};
+    const char *const paths[] = {VP_MIS_FIX, VP_BATTERY_HEALTH_FIX, VP_CELLULAR_HOOK, VP_DEVICEHUB_FIX, VP_DEVICE_NAME, VP_SPOOF_HOOK};
     for (size_t index = 0; index < sizeof(paths) / sizeof(paths[0]); index++) {
         int fd = open(paths[index], O_WRONLY | O_CREAT | O_TRUNC, 0644);
         assert(fd >= 0);
@@ -163,6 +164,28 @@ static void selectsEveryLibraryOfATarget(void) {
     lockdownd = vpInsertedLibrariesFor("/usr/libexec/lockdownd");
     assert(lockdownd.count == 1 && strcmp(lockdownd.paths[0], VP_MIS_FIX) == 0);
     assert(vpInsertedLibrariesFor("/usr/libexec/configd").count == 0);
+}
+
+// A user app takes libvphonespoof (inserted, so its interposes bind before the
+// app's libSystem imports), and nothing else; an app extension, a system app
+// and a plain daemon do not.
+static void selectsTheSpoofLibraryForUserApps(void) {
+    installLibraries();
+    const char *app = "/private/var/containers/Bundle/Application/85977867-3530-4CEE-80D2-E7EF485836F0/TikTok.app/TikTok";
+    VPInsertedLibraries libraries = vpInsertedLibrariesFor(app);
+    assert(libraries.count == 1);
+    assert(strcmp(libraries.paths[0], VP_SPOOF_HOOK) == 0);
+    assert(strcmp(vpInsertedLibraryFor(app), VP_SPOOF_HOOK) == 0);
+    assert(vpInsertedLibrariesFor("/private/var/containers/Bundle/Application/UUID/TikTok.app/PlugIns/Share.appex/Share").count == 0);
+    assert(vpInsertedLibrariesFor("/Applications/Preferences.app/Preferences").count == 2);
+    // SpringBoard is a MIS target (libmisfix) but not under /Bundle/Application/,
+    // so it gets no spoof library inserted; its own dlopen path in SystemHook
+    // still loads the libraries it needs.
+    VPInsertedLibraries board = vpInsertedLibrariesFor("/System/Library/CoreServices/SpringBoard.app/SpringBoard");
+    assert(board.count == 1 && strcmp(board.paths[0], VP_MIS_FIX) == 0);
+    assert(vpInsertedLibrariesFor("/usr/libexec/installd").count == 1);
+    assert(unlink(VP_SPOOF_HOOK) == 0);
+    assert(vpInsertedLibrariesFor(app).count == 0);
 }
 
 // lockdownd's two libraries go in after SystemHook, in order.
@@ -255,6 +278,7 @@ int main(void) {
     namesTheDeviceHubFixTarget();
     namesTheDeviceNameTargets();
     selectsEveryLibraryOfATarget();
+    selectsTheSpoofLibraryForUserApps();
     insertsSeveralLibraries();
     insertsFiveDistinctLibraries();
     addsOnlyTheMissingLibrary();

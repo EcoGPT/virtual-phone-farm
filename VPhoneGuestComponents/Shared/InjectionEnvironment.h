@@ -156,6 +156,23 @@ static const char *vpDeviceNameFor(const char *path) {
 #define VP_CELLULAR_HOOK "/usr/lib/libvphonecellular.dylib"
 #endif
 
+// User apps take the app-visible identity hooks: CaptiveNetwork/NEHotspot Wi-Fi,
+// getifaddrs pdp_ip0 + Wi-Fi en0, statfs size. See Cellular/VPhoneSpoof.m. The
+// interposes have to be in place before the app binds libSystem, so the library
+// is inserted rather than dlopen'd.
+#ifndef VP_SPOOF_HOOK
+#define VP_SPOOF_HOOK "/usr/lib/libvphonespoof.dylib"
+#endif
+
+static int vpIsSpoofTarget(const char *path) {
+    return path && strstr(path, ".app/") != NULL && strstr(path, "/Bundle/Application/") != NULL &&
+           strstr(path, ".appex/") == NULL;
+}
+
+static const char *vpSpoofFor(const char *path) {
+    return vpIsSpoofTarget(path) && vpLibraryReadable(1u << 5, VP_SPOOF_HOOK) ? VP_SPOOF_HOOK : NULL;
+}
+
 // The most libraries one process takes beside SystemHook.
 #define VP_INSERTED_LIBRARIES_MAX 5
 
@@ -180,6 +197,7 @@ static VPInsertedLibraries vpInsertedLibrariesFor(const char *path) {
             : NULL,
         vpDeviceHubFixFor(path),
         vpDeviceNameFor(path),
+        vpSpoofFor(path),
     };
     for (size_t index = 0; index < sizeof(candidates) / sizeof(candidates[0]); index++) {
         if (candidates[index] && result.count < VP_INSERTED_LIBRARIES_MAX)

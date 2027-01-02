@@ -396,6 +396,11 @@ __attribute__((constructor)) static void vpLogProcess(void) {
         vpLoadLibrary("product-type", VP_PRODUCT_TYPE);
     if (vpIsAppPath(path) && strstr(path, "/Bundle/Application/") && !strstr(path, ".appex/"))
         vpLoadLibrary("cellular-hook", VP_CELLULAR_HOOK);
+    // The app-visible identity hooks are interposes, so they are normally
+    // inserted before the app binds libSystem (vpSpoofFor). This covers a spawn
+    // that reached here without them (launchd starting the app directly).
+    if (vpIsAppPath(path) && strstr(path, "/Bundle/Application/") && !strstr(path, ".appex/"))
+        vpLoadLibrary("spoof-hook", VP_SPOOF_HOOK);
     if (vpIsAppPath(path) && !isSpringBoard && !isPreferences &&
         dlopen(VP_AVFOUNDATION, RTLD_LAZY | RTLD_NOLOAD))
         vpLoadLibrary("camera-hook", VP_CAMERA_APP_HOOK);
