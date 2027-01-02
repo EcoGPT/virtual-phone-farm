@@ -1,0 +1,33 @@
+{
+ "ios27": {
+  "created_at": "2027-01-01 18:43 PST",
+  "phone": "+1 276 215 0346",
+  "local": "2762150346",
+  "smsbus_request_id": "2798857574300000542",
+  "display_name": "mikey wander",
+  "username": "mikey w.",
+  "status": "LIVE: For You loads, profile public, comment posted and visible, no ban ~10 min",
+  "note": "first in-app account created after libvphonespoof live; SMS code 391704 accepted first tap",
+  "comment_posted": "This is a ctually so funny (on a For You video, visible in comments, 1s ago)"
+ },
+ "phone2": {
+  "created_at": "2027-01-01 20:30 PST",
+  "phone": "+1 443 242 8702",
+  "local": "4432428702",
+  "smsbus_request_id": "2798864193300000542",
+  "display_name": "nora lane",
+  "username": "@nora.lane10",
+  "status": "logged in, For You feed plays, profile ok, no ban",
+  "note": "second account, VM phone2 (clone of ios27 with fresh identity)"
+ },
+ "phone3": {
+  "created_at": "2027-01-01 22:36 PST",
+  "phone": "+1 425 592 9190",
+  "local": "4255929190",
+  "smsbus_request_id": "2798871629300000542",
+  "display_name": "arlo reed",
+  "username": "@arlo.reed5",
+  "status": "logged in, For You feed plays, profile ok, no ban",
+  "note": "third account, VM phone3 (clone of ios27); first 3 numbers tried were recycled TikTok accounts (8087361716 code never arrived; 3854729348 and 2087408093 were existing accounts needing Verify-password); 4255929190 was fresh"
+ }
+}

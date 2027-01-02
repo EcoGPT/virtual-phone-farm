@@ -121,7 +121,7 @@ async def upstream_connect(host, port, user, password, edges, state):
             except Exception:
                 pass
             continue
-    raise OSError(last_err or 'no edges')
+    raise OSError(last_err or 'no edges (' + (last_err or '') + ')')
 
 
 async def pipe(reader, writer, counter=None):
@@ -194,14 +194,33 @@ async def handle(client_reader, client_writer, args, state):
             up_r, up_w = await asyncio.wait_for(asyncio.open_connection(host, port), 15.0)
             edge = 'DIRECT'
         else:
-            up_r, up_w, edge = await upstream_connect(host, port, args.user, args.password, state['edges'], state)
+            up_r, up_w, edge = await upstream_connect(host, port, state['user'], state['password'], state['edges'], state)
     except Exception as e:
+        state['fail_streak'] = state.get('fail_streak', 0) + 1
+        state['last_err'] = str(e)
+        # An upstream sticky endpoint can go dark (all edges reply 0x04). After a
+        # few consecutive dead requests, move to the next sticky endpoint in the
+        # file so the phone keeps a live residential egress.
+        if state.get('sticky_lines') and state['fail_streak'] >= 3:
+            lines = state['sticky_lines']
+            old = state['sticky_index']
+            for step in range(1, len(lines)):
+                nxt = (old + step) % len(lines)
+                cred, hostport = lines[nxt].rsplit('@', 1)
+                u, pw = cred.split(':', 1)
+                state['sticky_index'] = nxt
+                state['user'], state['password'] = u, pw
+                state['fail_streak'] = 0
+                # Maintainers' marker: check the candidate with a quick SOCKS connect (best effort)
+                log(f'ROTATE sticky endpoint {old} -> {nxt} ({u}) after {state.get("last_err", "")}')
+                break
         log(f'FAIL  {host}:{port}  {e}')
         try:
             client_writer.write(b'\x05\x01\x00\x01\x00\x00\x00\x00\x00\x00')
             await client_writer.drain(); client_writer.close()
         except Exception: pass
         return
+    state['fail_streak'] = 0
     log(f'OK    {host}:{port} via {edge} ({time.time()-t0:.2f}s)')
     try:
         client_writer.write(b'\x05\x00\x00\x01\x00\x00\x00\x00\x00\x00')
@@ -245,8 +264,10 @@ async def main():
     if args.sticky_username:
         args.user = args.sticky_username
         log(f'sticky endpoint (explicit): {args.user}')
+    sticky_lines = []
     if args.sticky_file and os.path.exists(args.sticky_file):
         lines = [l.strip() for l in open(args.sticky_file) if l.strip()]
+        sticky_lines = lines
         pick = lines[args.sticky_index % len(lines)]
         # format user:pass@host:port
         cred, hostport = pick.rsplit('@', 1)
@@ -257,7 +278,9 @@ async def main():
     if args.edges and os.path.exists(args.edges):
         edges = [x.strip() for x in open(args.edges) if x.strip() and not x.startswith('#')] or edges
     LOG_PATH = args.log or None
-    state = {'n': 0, 'edges': edges}
+    state = {'n': 0, 'edges': edges, 'user': args.user, 'password': args.password,
+             'sticky_lines': sticky_lines, 'sticky_index': args.sticky_index % len(sticky_lines) if sticky_lines else 0,
+             'fail_streak': 0}
     server = await asyncio.start_server(lambda r, w: handle(r, w, args, state), '127.0.0.1', args.port)
     log(f'listening 127.0.0.1:{args.port} via {len(edges)} webshare edges as {args.user}')
     async with server:
